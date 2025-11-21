@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI 체스 대전</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f172a;
+      color: #e5e7eb;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+    }
+    header {
+      padding: 16px 24px;
+      width: 100%;
+      max-width: 960px;
+      box-sizing: border-box;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 20px;
+    }
+    header span {
+      font-size: 12px;
+      opacity: 0.7;
+    }
+    main {
+      flex: 1;
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      gap: 24px;
+      padding: 0 24px 24px;
+      box-sizing: border-box;
+    }
+    #board-wrapper {
+      flex: 0 0 480px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    #board {
+      width: 480px;
+      height: 480px;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+    }
+    .square {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.15s;
+    }
+    .light {
+      background: #f0d9b5;
+    }
+    .dark {
+      background: #b58863;
+    }
+    .square.selected {
+      outline: 3px solid #22c55e;
+      outline-offset: -3px;
+    }
+    .square.highlight {
+      box-shadow: inset 0 0 0 3px #22c55e;
+    }
+    .square.legal::after {
+      content: "";
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: rgba(34, 197, 94, 0.7);
+    }
+    #status-bar {
+      margin-top: 4px;
+      font-size: 14px;
+    }
+
+    #side-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    #controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    button {
+      border: none;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: #1f2937;
+      color: #e5e7eb;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.05s;
+    }
+    button:hover {
+      background: #374151;
+    }
+    button:active {
+      transform: scale(0.97);
+    }
+    button.primary {
+      background: #22c55e;
+      color: #022c22;
+      font-weight: 600;
+    }
+    button.primary:hover {
+      background: #16a34a;
+    }
+    #log {
+      flex: 1;
+      background: #020617;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 13px;
+      overflow-y: auto;
+      border: 1px solid rgba(148,163,184,0.3);
+    }
+    #log h2 {
+      margin: 0 0 8px;
+      font-size: 14px;
+      color: #e5e7eb;
+    }
+    #moves {
+      white-space: pre-wrap;
+      font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size: 12px;
+      color: #e5e7eb;
+    }
+    #engine-status {
+      font-size: 12px;
+      opacity: 0.8;
+      margin-top: 4px;
+    }
+
+    @media (max-width: 900px) {
+      main {
+        flex-direction: column;
+        align-items: center;
+      }
+      #board-wrapper {
+        flex: 0 0 auto;
+      }
+      #board {
+        width: 360px;
+        height: 360px;
+      }
+    }
+  </style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>AI 체스 대전</h1>
+    <span>화이트(당신) vs 블랙(AI) · HTML5 체스 실험</span>
+  </div>
+  <span id="engine-status">엔진 로딩 중...</span>
+</header>
+
+<main>
+  <section id="board-wrapper">
+    <div id="board"></div>
+    <div id="status-bar"></div>
+  </section>
+
+  <section id="side-panel">
+    <div id="controls">
+      <button class="primary" id="new-game">새 게임</button>
+      <button id="flip-board">보드 뒤집기</button>
+      <button id="undo-move">한 수 되돌리기</button>
+    </div>
+    <div id="log">
+      <h2>기보</h2>
+      <div id="moves"></div>
+    </div>
+  </section>
+</main>
+
+<!-- chess.js (체스 규칙 라이브러리) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.13.4/chess.min.js"
+        integrity="sha512-mGmo9xZ0TAik1G1yN6ePSPnY9Xu7s6rwyy8xioVyq0Hvo8gmu1pwnv4iDXeR62nvSPTo0QIAy07WEE6BRwX0xw=="
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+<!-- Stockfish WASM (브라우저용 체스 엔진) -->
+<script src="https://rawcdn.githack.com/niklasf/stockfish.js/master/src/stockfish.wasm.js"></script>
+
+<script>
+  // --- 기본 세팅 ---
+  const boardEl = document.getElementById("board");
+  const statusBar = document.getElementById("status-bar");
+  const movesEl = document.getElementById("moves");
+  const engineStatusEl = document.getElementById("engine-status");
+
+  const game = new Chess(); // chess.js 게임 인스턴스
+
+  let selectedSquare = null;
+  let legalMoves = [];
+  let isBoardFlipped = false;
+  let engineReady = false;
+  let engineBusy = false;
+
+  // --- Stockfish 엔진 생성 ---
+  const engine = Stockfish();
+
+  engine.onmessage = function (event) {
+    const line = typeof event === "string" ? event : event.data;
+    // 콘솔에서 디버깅: 필요하면 열어보기
+    // console.log("Engine:", line);
+
+    if (line === "uciok") {
+      engineReady = true;
+      engineStatusEl.textContent = "AI 준비 완료";
+    }
+
+    if (line.startsWith("bestmove")) {
+      engineBusy = false;
+      const parts = line.split(" ");
+      const move = parts[1]; // 예: "e2e4"
+      if (move && move !== "(none)") {
+        playEngineMove(move);
+      }
+    }
+  };
+
+  // UCI 프로토콜 초기화
+  engine.postMessage("uci");
+  engineStatusEl.textContent = "엔진 초기화 중...";
+
+  // --- UI용 유틸 함수들 ---
+
+  const FILES = ["a","b","c","d","e","f","g","h"];
+  const RANKS = ["1","2","3","4","5","6","7","8"];
+
+  function createBoardSquares() {
+    boardEl.innerHTML = "";
+    // 보드 뒤집기 여부에 따라 렌더 순서 바꾸기
+    const files = isBoardFlipped ? [...FILES].reverse() : FILES;
+    const ranks = isBoardFlipped ? [...RANKS].reverse() : RANKS;
+
+    for (let r = ranks.length - 1; r >= 0; r--) {
+      for (let f = 0; f < files.length; f++) {
+        const squareName = files[f] + ranks[r];
+        const squareDiv = document.createElement("div");
+        squareDiv.classList.add("square");
+        const isLight =
+          (FILES.indexOf(files[f]) + RANKS.indexOf(ranks[r])) % 2 === 0;
+        squareDiv.classList.add(isLight ? "light" : "dark");
+        squareDiv.dataset.square = squareName;
+        squareDiv.addEventListener("click", () => onSquareClick(squareName));
+        boardEl.appendChild(squareDiv);
+      }
+    }
+  }
+
+  function renderPieces() {
+    const position = game.board();
+    // 한 번 싹 지우고 다시 그림
+    Array.from(document.getElementsByClassName("square")).forEach(sq => {
+      sq.textContent = "";
+      sq.classList.remove("selected", "highlight", "legal");
+    });
+
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const pieceObj = position[r][f];
+        if (pieceObj) {
+          const square = FILES[f] + RANKS[7 - r];
+          const sqEl = document.querySelector(`.square[data-square='${square}']`);
+          if (!sqEl) continue;
+          sqEl.textContent = pieceToChar(pieceObj);
+        }
+      }
+    }
+
+    // 선택/합법 수 표시
+    if (selectedSquare) {
+      const selEl = document.querySelector(
+        `.square[data-square='${selectedSquare}']`
+      );
+      if (selEl) selEl.classList.add("selected");
+
+      legalMoves.forEach(m => {
+        const toEl = document.querySelector(
+          `.square[data-square='${m.to}']`
+        );
+        if (!toEl) return;
+        toEl.classList.add("legal");
+        if (m.captured) {
+          toEl.classList.add("highlight");
+        }
+      });
+    }
+
+    updateStatus();
+    updateMoves();
+  }
+
+  function pieceToChar(pieceObj) {
+    const chars = {
+      p: "♙",
+      r: "♖",
+      n: "♘",
+      b: "♗",
+      q: "♕",
+      k: "♔"
+    };
+    const ch = chars[pieceObj.type] || "?";
+    // 백/흑에 따라 유니코드 바꾸려면 여기서 처리
+    return pieceObj.color === "w" ? ch : ch.replace("♙","♟")
+      .replace("♖","♜")
+      .replace("♘","♞")
+      .replace("♗","♝")
+      .replace("♕","♛")
+      .replace("♔","♚");
+  }
+
+  function updateStatus() {
+    let status = "";
+
+    const turn = game.turn() === "w" ? "화이트(당신)" : "블랙(AI)";
+    status += `${turn} 차례`;
+
+    if (game.in_checkmate()) {
+      status = "체크메이트! ";
+      status += game.turn() === "w"
+        ? "AI가 이겼습니다."
+        : "당신이 이겼습니다!";
+    } else if (game.in_draw()) {
+      status = "무승부 게임입니다.";
+    } else if (game.in_check()) {
+      status += " · 체크!";
+    }
+
+    statusBar.textContent = status;
+  }
+
+  function updateMoves() {
+    const history = game.history();
+    let text = "";
+    for (let i = 0; i < history.length; i++) {
+      if (i % 2 === 0) {
+        text += `${Math.floor(i / 2) + 1}. `;
+      }
+      text += history[i] + " ";
+      if (i % 2 === 1) text += "\n";
+    }
+    movesEl.textContent = text.trim();
+    movesEl.scrollTop = movesEl.scrollHeight;
+  }
+
+  // --- 입력 처리 ---
+
+  function onSquareClick(square) {
+    if (game.game_over()) return;
+    // 플레이어는 항상 화이트라고 가정
+    if (game.turn() !== "w") return; // AI 차례에는 입력 막기
+    if (engineBusy) return;
+
+    const piece = game.get(square);
+
+    // 선택된 말이 없을 때
+    if (!selectedSquare) {
+      if (!piece || piece.color !== "w") return;
+      selectedSquare = square;
+      legalMoves = game.moves({ square, verbose: true });
+    } else {
+      // 같은 칸 다시 클릭 → 선택 해제
+      if (square === selectedSquare) {
+        selectedSquare = null;
+        legalMoves = [];
+      } else {
+        // 합법적인 이동인지 확인
+        const move = legalMoves.find(m => m.to === square);
+        if (move) {
+          userMove(selectedSquare, square);
+          selectedSquare = null;
+          legalMoves = [];
+        } else {
+          // 다른 아군 말 선택으로 변경
+          if (piece && piece.color === "w") {
+            selectedSquare = square;
+            legalMoves = game.moves({ square, verbose: true });
+          } else {
+            selectedSquare = null;
+            legalMoves = [];
+          }
+        }
+      }
+    }
+
+    renderPieces();
+  }
+
+  function userMove(from, to) {
+    const move = game.move({ from, to, promotion: "q" }); // 승진은 기본적으로 퀸
+    if (move === null) return;
+
+    renderPieces();
+
+    if (!game.game_over()) {
+      setTimeout(() => {
+        requestEngineMove();
+      }, 300);
+    }
+  }
+
+  // --- 엔진에게 수 요청 ---
+
+  function requestEngineMove() {
+    if (!engineReady) return;
+    engineBusy = true;
+    engineStatusEl.textContent = "AI 생각 중...";
+
+    // 현재 포지션 FEN
+    const fen = game.fen();
+
+    // 엔진에 명령 보내기 (UCI)
+    engine.postMessage("position fen " + fen);
+    engine.postMessage("go movetime 800"); // 800ms 생각 (난이도 조절 가능)
+  }
+
+  function playEngineMove(uciMove) {
+    // 예: "e2e4", "g8f6" 등
+    const move = game.move({
+      from: uciMove.substring(0, 2),
+      to: uciMove.substring(2, 4),
+      promotion: "q"
+    });
+
+    engineStatusEl.textContent = "AI 준비 완료";
+
+    if (move === null) {
+      // 혹시 엔진이 이상한 수를 주면 그냥 무시
+      return;
+    }
+
+    renderPieces();
+  }
+
+  // --- 버튼들 동작 ---
+
+  document.getElementById("new-game").addEventListener("click", () => {
+    game.reset();
+    selectedSquare = null;
+    legalMoves = [];
+    renderPieces();
+  });
+
+  document.getElementById("flip-board").addEventListener("click", () => {
+    isBoardFlipped = !isBoardFlipped;
+    createBoardSquares();
+    renderPieces();
+  });
+
+  document.getElementById("undo-move").addEventListener("click", () => {
+    // 한 번 누를 때 사람+AI 둘 다 되돌리기
+    game.undo();
+    game.undo();
+    selectedSquare = null;
+    legalMoves = [];
+    renderPieces();
+  });
+
+  // --- 초기 렌더링 ---
+  createBoardSquares();
+  renderPieces();
+</script>
+</body>
+</html>
